@@ -48,6 +48,13 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onFocus);
   }, [refreshMe]);
 
+  // Az app ikonján az olvasatlan értesítések száma (ahol a rendszer támogatja); kilépéskor törlődik.
+  const unread = me ? me.unread : 0;
+  useEffect(() => {
+    if (me === undefined || !('setAppBadge' in navigator)) return;
+    (unread > 0 ? navigator.setAppBadge(unread) : navigator.clearAppBadge()).catch(() => {});
+  }, [me, unread]);
+
   if (me === undefined) return <Spinner />;
   if (me === null) return <><Login onLoggedIn={refreshMe} /><Toasts /></>;
 

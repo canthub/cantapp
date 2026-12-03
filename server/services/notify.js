@@ -8,6 +8,7 @@ export async function notifyMembers(memberIds, { kind, eventId = null, title, bo
   const db = getDb();
   const insert = db.prepare('INSERT INTO notifications (member_id, event_id, kind, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?)');
   const getMember = db.prepare('SELECT * FROM members WHERE id = ?');
+  const unreadCount = db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE member_id = ? AND read_at IS NULL');
   let delivered = 0;
   for (const memberId of memberIds) {
     const member = getMember.get(memberId);
@@ -15,7 +16,8 @@ export async function notifyMembers(memberIds, { kind, eventId = null, title, bo
     insert.run(memberId, eventId, kind, title, body, nowIso(now));
     delivered++;
     try {
-      await sendPushToMember(memberId, { title, body, url, tag: eventId ? `event-${eventId}` : kind });
+      // badge: az olvasatlan értesítések száma – a telepített app ikonján jelenik meg (ahol a rendszer támogatja).
+      await sendPushToMember(memberId, { title, body, url, tag: eventId ? `event-${eventId}` : kind, badge: unreadCount.get(memberId).n });
     } catch (err) {
       console.error('Push hiba:', err.message);
     }
