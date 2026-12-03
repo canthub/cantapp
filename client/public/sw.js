@@ -35,14 +35,24 @@ self.addEventListener('push', (event) => {
   } catch {
     data = { title: 'Cantemus Kórus', body: event.data?.text() };
   }
-  event.waitUntil(self.registration.showNotification(data.title || 'Cantemus Kórus', {
-    body: data.body || '',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/badge-96.png',
-    tag: data.tag,
-    data: { url: data.url || '/' },
-  }));
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(data.title || 'Cantemus Kórus', {
+      body: data.body || '',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/badge-96.png',
+      tag: data.tag,
+      data: { url: data.url || '/' },
+    }),
+    setBadge(data.badge),
+  ]));
 });
+
+// Az olvasatlan értesítések száma az app ikonján (Badging API: iPhone/iPad 16.4+, Windows, macOS, ChromeOS).
+function setBadge(count) {
+  const nav = self.navigator;
+  if (typeof count !== 'number' || !nav || !('setAppBadge' in nav)) return Promise.resolve();
+  return (count > 0 ? nav.setAppBadge(count) : nav.clearAppBadge()).catch(() => {});
+}
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

@@ -38,6 +38,8 @@ Az app egy **telepíthető webalkalmazás (PWA)**: a telefon böngészőjében m
 
 **Automatikus értesítések** (az appban, push értesítésként a telefonon és e-mailben):
 
+**Szám az app ikonján:** a kezdőképernyőre tett app ikonján megjelenik az olvasatlan értesítések száma (minden push értesítéssel frissül, az Értesítések megnyitásakor eltűnik). iPhone/iPad (iOS 16.4+, bekapcsolt értesítésekkel), Windows, macOS és ChromeOS alatt működik; Androidon a telefon saját jelzése látszik (pötty vagy szám, a rendszertől függően), az app ezt nem tudja befolyásolni.
+
 | Mikor | Kinek | Mit |
 |---|---|---|
 | Közzétételkor | az érintett kórus(ok) tagjainak | „Új esemény: …” |
