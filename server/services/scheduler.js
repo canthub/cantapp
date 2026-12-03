@@ -35,11 +35,12 @@ function lastAutoReminders(eventId) {
 }
 
 // Az esemény megjelenésekor (és később csatlakozó tagoknak) kiküldi az értesítést.
-export async function sendAnnouncements(eventId, now = new Date()) {
+// Az `only` megadásával csak a felsorolt tagok közül értesít (pl. egy kisegítő meghívásakor).
+export async function sendAnnouncements(eventId, now = new Date(), { only = null } = {}) {
   const ev = getEvent(eventId, now);
   if (!ev || ev.status !== 'published' || !ev.isOpen) return 0;
   const last = lastAutoReminders(eventId);
-  const targets = eligibleMembers(eventId).filter((m) => !last.has(m.id)).map((m) => m.id);
+  const targets = eligibleMembers(eventId).filter((m) => !last.has(m.id) && (!only || only.includes(m.id))).map((m) => m.id);
   if (targets.length === 0) return 0;
   logReminder(eventId, targets, 'announce', now);
   await notifyMembers(targets, { ...announceMessage(ev), eventId, now });

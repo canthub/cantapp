@@ -101,3 +101,55 @@ test('tagimport: „Kisegítő művész” oszlop; nélküle a kisegítők megma
   assert.equal(getMember(gabor).isGuest, true, 'üres cella: a besorolás marad');
   assert.equal(getMember(lili).active, true, 'kisegítő oszlop nélkül a kisegítőket nem inaktiváljuk');
 });
+
+test('a Tagok oldalon is meg lehet hívni a kisegítőt eseményekre; csak ő kap értesítést', async () => {
+  const admin = saveMember({ lastName: 'Admin', firstName: 'Kisegítős', email: 'admin-kisegito@x.hu', isAdmin: true, choirs: [] }).id;
+  const vera = saveMember({ lastName: 'Szabó', firstName: 'Vera', email: 'vera@x.hu', voicePart: 'brácsa', isGuest: true }).id;
+  const send = (method, path, member, body) => fetch(`${url}${path}`, {
+    method,
+    headers: { 'X-Requested-With': 'cantapp', 'Content-Type': 'application/json', Cookie: `${SESSION_COOKIE}=${createSession(member).token}` },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const draft = createEvent({ ...base, name: 'Tavaszi koncert (piszkozat)', date: inDays(70) });
+  const published = createEvent({ ...base, name: 'Nyári koncert', date: inDays(80) });
+  setEventStatus(published, 'published');
+  const past = createEvent({ ...base, name: 'Elmúlt koncert', date: inDays(-5), deadlineDate: inDays(-20), guests: [vera] });
+  setEventStatus(past, 'published');
+  const notifs = (m) => getDb().prepare('SELECT kind, event_id FROM notifications WHERE member_id = ? ORDER BY id').all(m);
+  const annaBefore = notifs(anna).length;
+
+  assert.equal((await send('GET', `/admin/members/${vera}/events`, anna)).status, 403, 'csak admin');
+  const options = (await (await send('GET', `/admin/members/${vera}/events`, admin)).json()).events;
+  const ids = options.map((e) => e.id);
+  assert.ok(ids.includes(draft) && ids.includes(published), 'a piszkozat és a közzétett közelgő esemény is választható');
+  assert.ok(!ids.includes(past), 'a lezajlott esemény nem szerepel');
+  assert.ok(options.every((e) => !e.invited));
+
+  let r = await (await send('PUT', `/admin/members/${vera}/events`, admin, { eventIds: [draft, published] })).json();
+  assert.deepEqual([r.added, r.removed, r.announced], [2, 0, 1], 'piszkozatra még nem megy értesítés');
+  assert.deepEqual(notifs(vera).map((n) => [n.kind, n.event_id]), [['announce', published]]);
+  assert.equal(notifs(anna).length, annaBefore, 'a kórustagok nem kapnak értesítést egy kisegítő meghívásakor');
+  assert.equal(isEligible(draft, vera), true);
+  assert.equal(isEligible(past, vera), true);
+
+  const members = (await (await send('GET', '/admin/members', admin)).json()).members;
+  assert.equal(members.find((m) => m.id === vera).upcomingInvites, 2);
+
+  const seen = (await (await get('/events', vera)).json()).events.map((e) => e.name);
+  assert.deepEqual(seen, ['Elmúlt koncert', 'Nyári koncert'], 'a piszkozatot még nem látja');
+
+  // A közzététel után a piszkozatra is megkapja az értesítést.
+  setEventStatus(draft, 'published');
+  await sendAnnouncements(draft);
+  assert.ok(notifs(vera).some((n) => n.kind === 'announce' && n.event_id === draft));
+
+  r = await (await send('PUT', `/admin/members/${vera}/events`, admin, { eventIds: [draft] })).json();
+  assert.deepEqual([r.added, r.removed, r.uninvited], [0, 1, 1]);
+  assert.equal(isEligible(published, vera), false);
+  assert.equal(isEligible(past, vera), true, 'a lezajlott esemény meghívása megmarad');
+  assert.equal(notifs(vera).at(-1).kind, 'uninvited');
+
+  const res = await send('PUT', `/admin/members/${anna}/events`, admin, { eventIds: [draft] });
+  assert.equal(res.status, 400, 'kórustagot nem lehet így meghívni');
+  assert.match((await res.json()).error, /kisegítő/);
+});

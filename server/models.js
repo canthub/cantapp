@@ -283,6 +283,61 @@ function writeGuests(eventId, e) {
   for (const m of e.guests) db.prepare('INSERT OR IGNORE INTO event_guests (event_id, member_id) SELECT ?, id FROM members WHERE id = ? AND is_guest = 1').run(eventId, m);
 }
 
+// A kisegítő művész meghívásai a Tagok oldalról: a még meg nem tartott, nem lemondott események
+// (piszkozatok is), mindegyiknél jelölve, hogy meg van-e hívva. A lezajlott eseményekhez nem nyúlunk.
+function guestEventRows(now) {
+  const today = localDateOf(new Date(now).toISOString());
+  return getDb().prepare(`SELECT * FROM events WHERE status != 'cancelled' AND MAX(date, end_date) >= ? ORDER BY starts_at, id`).all(today);
+}
+
+function requireGuest(memberId) {
+  const row = getDb().prepare('SELECT is_guest FROM members WHERE id = ?').get(memberId);
+  if (!row) throw new ValidationError('A tag nem található.');
+  if (!row.is_guest) throw new ValidationError('Eseményenként csak kisegítő művészt lehet meghívni; a kórustagok a kórusuk eseményeire kapnak meghívást.');
+}
+
+export function guestEventOptions(memberId, now = new Date()) {
+  requireGuest(memberId);
+  const invited = new Set(getDb().prepare('SELECT event_id FROM event_guests WHERE member_id = ?').all(memberId).map((r) => r.event_id));
+  return guestEventRows(now).map((row) => {
+    const ev = serializeEvent(row, now);
+    return {
+      id: ev.id, name: ev.name, type: ev.type, typeLabel: ev.typeLabel, date: ev.date, endDate: ev.endDate,
+      startTime: ev.startTime, endTime: ev.endTime, city: ev.city, venue: ev.venue, choirs: ev.choirs,
+      status: ev.status, isOpen: ev.isOpen, deadlineAt: ev.deadlineAt, dressRehearsalId: ev.dressRehearsalId, invited: invited.has(ev.id),
+    };
+  });
+}
+
+// A kijelölt eseményekre meghívja, a többi (közelgő) eseményről leveszi. Visszaadja a változást.
+export function setGuestEvents(memberId, eventIds, now = new Date()) {
+  requireGuest(memberId);
+  if (!Array.isArray(eventIds)) throw new ValidationError('Hiányzik az események listája.');
+  const wanted = new Set(eventIds.map(Number));
+  const db = getDb();
+  return tx(() => {
+    const invited = new Set(db.prepare('SELECT event_id FROM event_guests WHERE member_id = ?').all(memberId).map((r) => r.event_id));
+    const added = [];
+    const removed = [];
+    for (const { id } of guestEventRows(now)) {
+      if (wanted.has(id) && !invited.has(id)) {
+        db.prepare('INSERT OR IGNORE INTO event_guests (event_id, member_id) VALUES (?, ?)').run(id, memberId);
+        added.push(id);
+      } else if (!wanted.has(id) && invited.has(id)) {
+        db.prepare('DELETE FROM event_guests WHERE event_id = ? AND member_id = ?').run(id, memberId);
+        removed.push(id);
+      }
+    }
+    return { added, removed };
+  });
+}
+
+export function upcomingGuestInviteCounts(now = new Date()) {
+  const today = localDateOf(new Date(now).toISOString());
+  return new Map(getDb().prepare(`SELECT eg.member_id, COUNT(*) AS n FROM event_guests eg JOIN events e ON e.id = eg.event_id
+    WHERE e.status != 'cancelled' AND MAX(e.date, e.end_date) >= ? GROUP BY eg.member_id`).all(today).map((r) => [r.member_id, r.n]));
+}
+
 function eventColumns(e) {
   return {
     name: e.name,

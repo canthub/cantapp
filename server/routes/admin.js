@@ -9,6 +9,7 @@ import {
   listEvents, getEvent, getEventRow, createEvent, updateEvent, deleteEvent, setEventStatus, eventStats,
   eligibleMembers, responsesByMember, listMembers, getMember, saveMember, setMemberActive,
   reportRecipients, setSetting, ValidationError, suggestDressRehearsal, normalizeEventInput, getInvitees, getEventGuests, assertPublishable, deadlinePassed,
+  guestEventOptions, setGuestEvents, upcomingGuestInviteCounts,
 } from '../models.js';
 import { config } from '../config.js';
 import { deadlineToUtcIso, localDateOf } from '../services/time.js';
@@ -205,7 +206,31 @@ adminRouter.post('/geo/distances', async (req, res) => {
 // ---------------------------------------------------------------- Tagok
 
 adminRouter.get('/members', (_req, res) => {
-  res.json({ members: listMembers() });
+  const invites = upcomingGuestInviteCounts();
+  res.json({ members: listMembers().map((m) => (m.isGuest ? { ...m, upcomingInvites: invites.get(m.id) || 0 } : m)) });
+});
+
+// Kisegítő művész meghívása eseményekre a Tagok oldalról (ugyanaz, mint az eseménynél kijelölni).
+adminRouter.get('/members/:id/events', (req, res) => {
+  res.json({ events: guestEventOptions(Number(req.params.id)) });
+});
+
+adminRouter.put('/members/:id/events', async (req, res) => {
+  const id = Number(req.params.id);
+  const { added, removed } = setGuestEvents(id, req.body?.eventIds);
+  // Akit levettek egy eseményről: üzenetet kap (ha közzé volt téve), a válasza törlődik.
+  let uninvited = 0;
+  for (const eventId of removed) uninvited += await withdrawInvitations(eventId, [id]);
+  // Új meghívás közzétett eseményre: csak ő kap „Új esemény” értesítést. Piszkozatnál a közzétételkor kapja meg.
+  let announced = 0;
+  const closed = [];
+  for (const eventId of added) {
+    const ev = getEvent(eventId);
+    if (ev.status !== 'published') continue;
+    if (!ev.isOpen) closed.push(ev.name);
+    else announced += await sendAnnouncements(eventId, new Date(), { only: [id] });
+  }
+  res.json({ added: added.length, removed: removed.length, announced, uninvited, closed, events: guestEventOptions(id) });
 });
 
 adminRouter.post('/members', (req, res) => {
