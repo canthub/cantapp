@@ -9,7 +9,7 @@ import {
   listEvents, getEvent, getEventRow, createEvent, updateEvent, deleteEvent, setEventStatus, eventStats,
   eligibleMembers, responsesByMember, listMembers, getMember, saveMember, setMemberActive,
   reportRecipients, setSetting, ValidationError, suggestDressRehearsal, normalizeEventInput, getInvitees, getEventGuests, assertPublishable, deadlinePassed,
-  guestEventOptions, setGuestEvents, upcomingGuestInviteCounts,
+  guestEventOptions, setGuestEvents, upcomingGuestInviteCounts, setEventImage, getEventImage, deleteEventImage, MAX_IMAGE_BYTES,
 } from '../models.js';
 import { config } from '../config.js';
 import { deadlineToUtcIso, localDateOf } from '../services/time.js';
@@ -102,6 +102,38 @@ adminRouter.put('/events/:id', async (req, res) => {
 adminRouter.delete('/events/:id', (req, res) => {
   deleteEvent(eventId(req));
   res.json({ ok: true });
+});
+
+// Plakát / kép a honlapra (nyilvános eseményekhez).
+const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_IMAGE_BYTES } });
+
+adminRouter.get('/events/:id/image', (req, res) => {
+  const img = getEventImage(eventId(req));
+  if (!img) return res.status(404).json({ error: 'Ehhez az eseményhez nincs kép.' });
+  res.setHeader('Content-Type', img.mime);
+  res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(Buffer.from(img.data));
+});
+
+adminRouter.put('/events/:id/image', (req, res, next) => {
+  imageUpload.single('file')(req, res, (err) => {
+    if (err?.code === 'LIMIT_FILE_SIZE') return next(new ValidationError('A kép legfeljebb 5 MB lehet.'));
+    if (err) return next(err);
+    try {
+      const id = eventId(req);
+      setEventImage(id, req.file?.buffer, req.file?.originalname);
+      res.json({ event: getEvent(id) });
+    } catch (e) {
+      next(e);
+    }
+  });
+});
+
+adminRouter.delete('/events/:id/image', (req, res) => {
+  const id = eventId(req);
+  deleteEventImage(id);
+  res.json({ event: getEvent(id) });
 });
 
 adminRouter.post('/events/:id/publish', async (req, res) => {

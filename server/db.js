@@ -170,6 +170,17 @@ const MIGRATIONS = [
   UPDATE responses SET accommodation_set = 1 WHERE accommodation = 1;`,
   // Link a tanult művek kottáihoz (pl. Google Drive mappa).
   `ALTER TABLE events ADD COLUMN scores_url TEXT NOT NULL DEFAULT '';`,
+  // Nyilvános (a honlapra kerülő) esemény: jelölés, leírás a közönségnek, jegyvásárlási link és plakát/kép.
+  `ALTER TABLE events ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE events ADD COLUMN public_description TEXT NOT NULL DEFAULT '';
+  ALTER TABLE events ADD COLUMN ticket_url TEXT NOT NULL DEFAULT '';
+  CREATE TABLE event_images (
+    event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    file_name TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  );`,
 ];
 
 export function openDb(file) {

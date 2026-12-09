@@ -166,6 +166,10 @@ export function serializeEvent(row, now = new Date()) {
     dressRehearsalId: row.dress_rehearsal_id,
     notes: row.notes,
     scoresUrl: row.scores_url,
+    isPublic: Boolean(row.is_public),
+    publicDescription: row.public_description,
+    ticketUrl: row.ticket_url,
+    imageUpdatedAt: getDb().prepare('SELECT updated_at FROM event_images WHERE event_id = ?').get(row.id)?.updated_at || null,
     status: row.status,
     publishedAt: row.published_at,
     closedAt: row.closed_at,
@@ -239,7 +243,16 @@ export function normalizeEventInput(input) {
     // Meghívott kisegítő művészek; null = változatlan.
     guests: Array.isArray(input.guests) ? [...new Set(input.guests.map(Number).filter(Number.isInteger))] : null,
     accommodation: Boolean(input.accommodation),
+    // A honlapra kerülő nyilvános adatok; ha az isPublic hiányzik (pl. naptárszinkron), változatlanok maradnak.
+    publicInfo: input.isPublic === undefined ? null : {
+      isPublic: Boolean(input.isPublic),
+      description: str(input.publicDescription),
+      ticketUrl: normalizeUrl(input.ticketUrl),
+    },
   };
+  if (e.publicInfo && e.publicInfo.description.length > MAX_PUBLIC_DESCRIPTION) {
+    throw new ValidationError(`A közönségnek szóló leírás legfeljebb ${MAX_PUBLIC_DESCRIPTION} karakter lehet.`);
+  }
   if (!e.name) throw new ValidationError('Az esemény nevének megadása kötelező.');
   if (!(e.type in EVENT_TYPES)) throw new ValidationError('Érvénytelen eseménytípus.');
   if (!isDate(e.date)) throw new ValidationError(`Érvénytelen dátum: „${e.date}” (formátum: ÉÉÉÉ-HH-NN).`);
@@ -338,6 +351,52 @@ export function upcomingGuestInviteCounts(now = new Date()) {
     WHERE e.status != 'cancelled' AND MAX(e.date, e.end_date) >= ? GROUP BY eg.member_id`).all(today).map((r) => [r.member_id, r.n]));
 }
 
+const MAX_PUBLIC_DESCRIPTION = 5000;
+
+function writePublicInfo(eventId, e) {
+  if (!e.publicInfo) return;
+  getDb().prepare('UPDATE events SET is_public = ?, public_description = ?, ticket_url = ? WHERE id = ?')
+    .run(e.publicInfo.isPublic ? 1 : 0, e.publicInfo.description, e.publicInfo.ticketUrl, eventId);
+}
+
+// ---------------------------------------------------------------- Plakát / kép a honlapra
+
+const IMAGE_TYPES = [
+  { mime: 'image/jpeg', test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { mime: 'image/png', test: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
+  { mime: 'image/webp', test: (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' },
+];
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+// A fájl típusát a tartalmából állapítjuk meg (a feltöltő által megadott típus nem megbízható).
+export function setEventImage(eventId, buffer, fileName = '', now = new Date()) {
+  if (!getEventRow(eventId)) throw Object.assign(new Error('Az esemény nem található.'), { status: 404 });
+  if (!buffer?.length) throw new ValidationError('Nem érkezett kép.');
+  if (buffer.length > MAX_IMAGE_BYTES) throw new ValidationError('A kép legfeljebb 5 MB lehet.');
+  const type = IMAGE_TYPES.find((t) => buffer.length > 12 && t.test(buffer));
+  if (!type) throw new ValidationError('Csak JPG, PNG vagy WebP képet lehet feltölteni.');
+  const db = getDb();
+  tx(() => {
+    db.prepare(`INSERT INTO event_images (event_id, mime, data, file_name, updated_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(event_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, file_name = excluded.file_name, updated_at = excluded.updated_at`)
+      .run(eventId, type.mime, buffer, str(fileName).slice(0, 200), nowIso(now));
+    db.prepare('UPDATE events SET updated_at = ? WHERE id = ?').run(nowIso(now), eventId);
+  });
+}
+
+export function getEventImage(eventId) {
+  return getDb().prepare('SELECT mime, data, file_name AS fileName, updated_at AS updatedAt FROM event_images WHERE event_id = ?').get(eventId) || null;
+}
+
+export function deleteEventImage(eventId, now = new Date()) {
+  const db = getDb();
+  tx(() => {
+    if (db.prepare('DELETE FROM event_images WHERE event_id = ?').run(eventId).changes) {
+      db.prepare('UPDATE events SET updated_at = ? WHERE id = ?').run(nowIso(now), eventId);
+    }
+  });
+}
+
 function eventColumns(e) {
   return {
     name: e.name,
@@ -401,6 +460,7 @@ export function createEvent(input, { source = 'manual', externalUid = null, exte
     for (const c of e.choirs) db.prepare('INSERT INTO event_choirs (event_id, choir) VALUES (?, ?)').run(id, c);
     writeInvitees(id, e);
     writeGuests(id, e);
+    writePublicInfo(id, e);
     return id;
   });
 }
@@ -426,6 +486,7 @@ export function updateEvent(id, input, now = new Date()) {
     for (const c of e.choirs) db.prepare('INSERT INTO event_choirs (event_id, choir) VALUES (?, ?)').run(id, c);
     writeInvitees(id, e);
     writeGuests(id, e);
+    writePublicInfo(id, e);
     // Ha a határidőt kitolták, az esemény újra nyitottá válik.
     if (before.closed_at && new Date(cols.deadline_at) > new Date(now)) {
       db.prepare('UPDATE events SET closed_at = NULL, report_sent_at = NULL WHERE id = ?').run(id);

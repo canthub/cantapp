@@ -109,6 +109,7 @@ export default function AdminEventDetail({ id }) {
           <TypeBadge type={ev.type} />
           {ev.isTour && <span className="badge tour">Turné</span>}
           <span className="badge">{choirNames(ev.choirs)}</span>
+          {ev.isPublic && <span className="badge public">🌐 Nyilvános</span>}
           <StatusBadge ev={ev} />
         </div>
 
@@ -123,6 +124,15 @@ export default function AdminEventDetail({ id }) {
           {ev.dressRehearsalId && <div className="row"><span className="ico">🎼</span><div>Kapcsolódó főpróba: <a href={`#/admin/esemeny/${ev.dressRehearsalId}`}>megnyitás</a></div></div>}
           {concerts.length > 0 && <div className="row"><span className="ico">🎤</span><div>Ehhez a főpróbához tartozó koncert: {concerts.map((c) => <a key={c.id} href={`#/admin/esemeny/${c.id}`} style={{ marginRight: 8 }}>{c.name}</a>)}</div></div>}
           {ev.notes && <div className="row"><span className="ico">📝</span><div style={{ whiteSpace: 'pre-wrap' }}>{ev.notes}</div></div>}
+          {ev.isPublic && (
+            <div className="row"><span className="ico">🌐</span><div>
+              <b>Nyilvános – a honlapon is megjelenik</b>
+              {ev.publicDescription && <div className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{ev.publicDescription}</div>}
+              {ev.ticketUrl && <div className="small" style={{ marginTop: 4 }}>🎟️ <a href={ev.ticketUrl} target="_blank" rel="noreferrer">Jegyvásárlás</a></div>}
+              {ev.imageUpdatedAt && <img className="public-image" src={`/api/admin/events/${ev.id}/image?v=${encodeURIComponent(ev.imageUpdatedAt)}`} alt="Plakát" />}
+              {!ev.publicDescription && !ev.ticketUrl && !ev.imageUpdatedAt && <div className="small muted">Leírás, jegylink és kép még nincs megadva.</div>}
+            </div></div>
+          )}
           {ev.reportSentAt && <div className="row"><span className="ico">📧</span><div>Végleges riport elküldve: {formatShortIso(ev.reportSentAt)}</div></div>}
         </div>
 

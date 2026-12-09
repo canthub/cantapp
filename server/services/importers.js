@@ -246,6 +246,10 @@ export async function importEventsTable(buffer, filename, { defaultChoirs = [], 
           deadlineDate: deadlineCell ? parseDate(deadlineCell) : (date ? defaultDeadlineDate(parseDate(date), deadlineDaysBefore) : ''),
           notes: pick(row, 'Megjegyzés', 'Leírás'),
           scoresUrl: pick(row, 'Kották linkje', 'Kották', 'Kotta', 'Kotta link'),
+          // Nyilvános (honlapra kerülő) adatok – üres „Nyilvános” cellánál nem nyilvános.
+          isPublic: parseBool(pick(row, 'Nyilvános', 'Honlapra', 'Honlap')),
+          publicDescription: pick(row, 'Leírás a közönségnek', 'Nyilvános leírás'),
+          ticketUrl: pick(row, 'Jegyvásárlás linkje', 'Jegyvásárlás', 'Jegy link', 'Jegyek'),
           choirs,
           // Üresen hagyva: ha lehetséges (Nyíregyházán kívüli, több napos esemény), engedélyezett.
           accommodation: pick(row, 'Szálláskérés', 'Szállás') ? parseBool(pick(row, 'Szálláskérés', 'Szállás')) : true,
