@@ -6,6 +6,7 @@ import { AdminNav } from './AdminEvents.jsx';
 export default function AdminSettings() {
   const [recipients, setRecipients] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [website, setWebsite] = useState(null);
 
   useEffect(() => {
     api('/admin/settings').then((s) => setRecipients(s.reportRecipients.join('\n'))).catch((e) => toast(e.message, 'err'));
@@ -35,6 +36,15 @@ export default function AdminSettings() {
     }
   };
 
+  const testWebsite = async () => {
+    setWebsite({ checking: true });
+    try {
+      setWebsite(await api('/admin/test/website', { method: 'POST' }));
+    } catch (err) {
+      setWebsite({ ok: false, message: err.message });
+    }
+  };
+
   return (
     <>
       <TopBar title="Admin" />
@@ -55,7 +65,9 @@ export default function AdminSettings() {
           <div className="btnrow">
             <button className="btn" onClick={() => test('email')}>Teszt e-mail magamnak</button>
             <button className="btn" onClick={() => test('push')}>Teszt push értesítés magamnak</button>
+            <button className="btn" onClick={testWebsite} disabled={website?.checking}>{website?.checking ? 'Ellenőrzés…' : '🌐 Honlap-kapcsolat ellenőrzése'}</button>
           </div>
+          {website && !website.checking && <div className={`notice ${website.ok ? 'ok' : 'err'}`} style={{ marginTop: 10 }}>{website.ok ? '✅ ' : '⚠️ '}{website.message}</div>}
         </div>
         <div className="card">
           <h2>💾 Adatmentés</h2>

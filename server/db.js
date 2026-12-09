@@ -181,6 +181,28 @@ const MIGRATIONS = [
     file_name TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
   );`,
+  // Honlap (WordPress, The Events Calendar) szinkron: a honlapon létrehozott esemény és kép azonosítója, állapota.
+  // wp_rev: az esemény minden (honlapot érintő) módosításakor eggyel nő (trigger); ha eltér a legutóbb elküldöttől
+  // (wp_synced_rev), az eseményt újra kell küldeni. wp_synced_at: a legutóbbi sikeres küldés ideje.
+  `ALTER TABLE events ADD COLUMN wp_rev INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE events ADD COLUMN wp_synced_rev INTEGER;
+  CREATE TRIGGER events_wp_rev AFTER UPDATE OF name, type, date, end_date, start_time, end_time, country, city, address, venue,
+    status, is_public, public_description, ticket_url, updated_at ON events
+  BEGIN
+    UPDATE events SET wp_rev = wp_rev + 1 WHERE id = NEW.id;
+  END;
+  ALTER TABLE events ADD COLUMN wp_event_id INTEGER;
+  ALTER TABLE events ADD COLUMN wp_url TEXT NOT NULL DEFAULT '';
+  ALTER TABLE events ADD COLUMN wp_media_id INTEGER;
+  ALTER TABLE events ADD COLUMN wp_image_key TEXT NOT NULL DEFAULT '';
+  ALTER TABLE events ADD COLUMN wp_synced_at TEXT;
+  ALTER TABLE events ADD COLUMN wp_sync_error TEXT NOT NULL DEFAULT '';
+  ALTER TABLE events ADD COLUMN wp_warning TEXT NOT NULL DEFAULT '';
+  CREATE TABLE wp_deletions (
+    wp_event_id INTEGER PRIMARY KEY,
+    wp_media_id INTEGER,
+    created_at TEXT NOT NULL
+  );`,
 ];
 
 export function openDb(file) {

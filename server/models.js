@@ -503,7 +503,15 @@ export function updateEvent(id, input, now = new Date()) {
 }
 
 export function deleteEvent(id) {
-  getDb().prepare('DELETE FROM events WHERE id = ?').run(id);
+  const db = getDb();
+  tx(() => {
+    // Ha a honlapon is megjelent, a szinkron onnan is leveszi.
+    const row = db.prepare('SELECT wp_event_id, wp_media_id FROM events WHERE id = ?').get(id);
+    if (row?.wp_event_id) {
+      db.prepare('INSERT OR REPLACE INTO wp_deletions (wp_event_id, wp_media_id, created_at) VALUES (?, ?, ?)').run(row.wp_event_id, row.wp_media_id, nowIso());
+    }
+    db.prepare('DELETE FROM events WHERE id = ?').run(id);
+  });
 }
 
 // Lejárt határidejű eseményt nem teszünk közzé: az ütemező azonnal lezárná, a tagok a „Sajnáljuk…” üzenetet kapnák, és kimenne a riport.
