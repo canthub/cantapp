@@ -1,10 +1,55 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, toast } from '../../api.js';
 import { navigate } from '../../router.js';
 import { RESPONSES, RESPONSE_REPORT_LABELS } from '../../../../shared/constants.js';
 import { TopBar, Spinner, TypeBadge, Modal, Deadline, useLoad } from '../../components/ui.jsx';
 import { formatDate, timeRange, dayRange, dayCount, placeText, choirNames, formatShortIso } from '../../util.js';
 import { StatusBadge } from './AdminEvents.jsx';
+
+// A honlap-szinkron állapota egy nyilvános eseménynél.
+function WebsiteStatus({ ev, onChange }) {
+  const w = ev.website;
+  const [busy, setBusy] = useState(false);
+  const pending = w?.enabled && w.pending && !w.error && ev.status !== 'draft';
+  // Mentés után a háttérben megy a küldés: néhány másodperc múlva frissítjük az állapotot.
+  useEffect(() => {
+    if (!pending) return undefined;
+    const t = setTimeout(onChange, 4000);
+    return () => clearTimeout(t);
+  }, [pending, onChange]);
+  if (!w) return null;
+  const retry = async () => {
+    setBusy(true);
+    try {
+      const res = await api(`/admin/events/${ev.id}/website-sync`, { method: 'POST' });
+      toast(res.website.error ? 'A küldés most sem sikerült.' : 'Elküldve a honlapra.', res.website.error ? 'err' : 'ok');
+      onChange();
+    } catch (err) {
+      toast(err.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  let line;
+  if (!w.enabled) line = <span className="muted">A honlap-kapcsolat még nincs beállítva – az esemény akkor kerül fel, ha be lesz állítva.</span>;
+  else if (ev.status === 'draft') line = <span className="muted">Közzététel után kerül fel a honlapra.</span>;
+  else if (w.error) line = null;
+  else if (pending) line = <span className="muted">⏳ Küldés a honlapra…</span>;
+  else if (w.onWebsite) line = <>✅ Kint van a honlapon{w.url && <> · <a href={w.url} target="_blank" rel="noreferrer">megnyitás</a></>}{w.testMode && <span className="muted"> (próbaüzem: piszkozatként, a közönség nem látja)</span>}</>;
+  else line = <span className="muted">Lezajlott esemény – utólag nem kerül fel a honlapra.</span>;
+  return (
+    <div className="small" style={{ marginTop: 6 }}>
+      {line}
+      {w.enabled && w.error && (
+        <div className="notice err" style={{ marginTop: 6 }}>
+          A honlapra küldés nem sikerült: {w.error}
+          <div style={{ marginTop: 6 }}><button className="btn small" disabled={busy} onClick={retry}>{busy ? 'Küldés…' : 'Újrapróbálás'}</button></div>
+        </div>
+      )}
+      {w.enabled && w.warning && <div className="notice warn" style={{ marginTop: 6 }}>⚠️ {w.warning}</div>}
+    </div>
+  );
+}
 
 function RemindModal({ ev, summary, onClose }) {
   const [target, setTarget] = useState('pending');
@@ -109,6 +154,7 @@ export default function AdminEventDetail({ id }) {
           <TypeBadge type={ev.type} />
           {ev.isTour && <span className="badge tour">Turné</span>}
           <span className="badge">{choirNames(ev.choirs)}</span>
+          {ev.isPublic && <span className="badge public">🌐 Nyilvános</span>}
           <StatusBadge ev={ev} />
         </div>
 
@@ -123,6 +169,16 @@ export default function AdminEventDetail({ id }) {
           {ev.dressRehearsalId && <div className="row"><span className="ico">🎼</span><div>Kapcsolódó főpróba: <a href={`#/admin/esemeny/${ev.dressRehearsalId}`}>megnyitás</a></div></div>}
           {concerts.length > 0 && <div className="row"><span className="ico">🎤</span><div>Ehhez a főpróbához tartozó koncert: {concerts.map((c) => <a key={c.id} href={`#/admin/esemeny/${c.id}`} style={{ marginRight: 8 }}>{c.name}</a>)}</div></div>}
           {ev.notes && <div className="row"><span className="ico">📝</span><div style={{ whiteSpace: 'pre-wrap' }}>{ev.notes}</div></div>}
+          {ev.isPublic && (
+            <div className="row"><span className="ico">🌐</span><div>
+              <b>Nyilvános – a honlapon is megjelenik</b>
+              {ev.publicDescription && <div className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{ev.publicDescription}</div>}
+              {ev.ticketUrl && <div className="small" style={{ marginTop: 4 }}>🎟️ <a href={ev.ticketUrl} target="_blank" rel="noreferrer">Jegyvásárlás</a></div>}
+              {ev.imageUpdatedAt && <img className="public-image" src={`/api/admin/events/${ev.id}/image?v=${encodeURIComponent(ev.imageUpdatedAt)}`} alt="Plakát" />}
+              {!ev.publicDescription && !ev.ticketUrl && !ev.imageUpdatedAt && <div className="small muted">Leírás, jegylink és kép még nincs megadva.</div>}
+              <WebsiteStatus ev={ev} onChange={reload} />
+            </div></div>
+          )}
           {ev.reportSentAt && <div className="row"><span className="ico">📧</span><div>Végleges riport elküldve: {formatShortIso(ev.reportSentAt)}</div></div>}
         </div>
 

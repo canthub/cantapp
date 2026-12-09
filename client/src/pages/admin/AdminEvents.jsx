@@ -71,6 +71,7 @@ export default function AdminEvents() {
             <TypeBadge type={ev.type} />
             {ev.isTour && <span className="badge tour">Turné</span>}
             <span className="badge">{choirNames(ev.choirs)}</span>
+            {ev.isPublic && <span className="badge public" title={ev.websiteProblem === 'error' ? 'A honlapra küldés nem sikerült' : ev.websiteProblem === 'warning' ? 'Lehetséges duplikáció a honlapon' : undefined}>🌐 Nyilvános{ev.websiteProblem && ' ⚠️'}</span>}
             <StatusBadge ev={ev} />
           </div>
           <div className="meta">{[dayRange(ev), timeRange(ev), ev.city].filter(Boolean).join(' · ')} · határidő: {formatShortIso(ev.deadlineAt)}</div>

@@ -4,12 +4,13 @@ import { navigate } from '../../router.js';
 import { CHOIRS, EVENT_TYPES, UNINVITED_MESSAGE, HOME_CITY, DEFAULT_DEADLINE_DAYS, GUESTS_LABEL, accommodationAllowed, isMultiDay } from '../../../../shared/constants.js';
 import { TopBar, Spinner } from '../../components/ui.jsx';
 import InvitePicker from '../../components/InvitePicker.jsx';
+import PublicInfoFields from './PublicInfoFields.jsx';
 import { formatDate, todayIso } from '../../util.js';
 
 const EMPTY = {
   name: '', type: 'proba', date: '', startTime: '', endTime: '', country: 'Magyarország', city: '', address: '', venue: '',
   isTour: false, deadlineDate: '', deadlineTime: '23:59', dressRehearsalId: '', notes: '', choirs: [], inviteMode: 'all', invitees: [], guests: [],
-  endDate: '', accommodation: false, scoresUrl: '',
+  endDate: '', accommodation: false, scoresUrl: '', isPublic: false, publicDescription: '', ticketUrl: '',
 };
 
 function minusDays(date, n) {
@@ -30,6 +31,7 @@ export default function AdminEventForm({ id }) {
   const [roomTouched, setRoomTouched] = useState(!isNew);
   const [notifyChange, setNotifyChange] = useState(true);
   const [notifyScores, setNotifyScores] = useState(true);
+  const [image, setImage] = useState({ file: null, remove: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [deadlineTouched, setDeadlineTouched] = useState(!isNew);
@@ -46,6 +48,7 @@ export default function AdminEventForm({ id }) {
           dressRehearsalId: e.dressRehearsalId || '', notes: e.notes, choirs: e.choirs,
           inviteMode: e.inviteMode, invitees: e.invitees || [], guests: e.guests || [],
           endDate: e.endDate || '', accommodation: e.accommodation, scoresUrl: e.scoresUrl || '',
+          isPublic: e.isPublic, publicDescription: e.publicDescription || '', ticketUrl: e.ticketUrl || '',
         };
         setInvitedBefore(rows.map((r) => r.memberId));
         setForm(f);
@@ -117,6 +120,21 @@ export default function AdminEventForm({ id }) {
     }
   };
 
+  // A plakát/kép mentése az esemény mentése után (új eseménynél csak ekkor van azonosító).
+  const saveImage = async (eventId) => {
+    try {
+      if (image.file) {
+        const fd = new FormData();
+        fd.append('file', image.file);
+        await api(`/admin/events/${eventId}/image`, { method: 'PUT', form: fd });
+      } else if (image.remove && original?.imageUpdatedAt) {
+        await api(`/admin/events/${eventId}/image`, { method: 'DELETE' });
+      }
+    } catch (err) {
+      toast(`Az esemény elmentve, de a képet nem sikerült menteni: ${err.message}`, 'err');
+    }
+  };
+
   const save = async (publish) => {
     setBusy(true);
     setError('');
@@ -128,10 +146,12 @@ export default function AdminEventForm({ id }) {
       }
       if (isNew) {
         const res = await api('/admin/events', { method: 'POST', body: { ...body, publish } });
+        await saveImage(res.event.id);
         toast(publish ? 'Esemény közzétéve, az értesítések kimentek.' : 'Esemény elmentve piszkozatként.');
         navigate(`/admin/esemeny/${res.event.id}`);
       } else {
         const res = await api(`/admin/events/${id}`, { method: 'PUT', body: { ...body, notifyChange, notifyScores } });
+        await saveImage(id);
         const parts = ['Mentve.'];
         if (res.notified) parts.push(`${res.notified} tag kapott értesítést a változásról.`);
         if (res.uninvited) parts.push(`${res.uninvited} tag kikerült a meghívottak közül (üzenetet kaptak).`);
@@ -250,6 +270,14 @@ export default function AdminEventForm({ id }) {
             <span className="hint">Nem kötelező. Pl. egy Google Drive vagy Dropbox mappa linkje – a tagok az eseménynél egy gombbal megnyithatják. Ellenőrizd, hogy a link megosztása „bárki, akinél a link van” legyen!</span>
           </label>
           <label className="field"><span>Megjegyzés (a tagok is látják)</span><textarea value={form.notes} onChange={set('notes')} placeholder="pl. fellépő ruha, gyülekező időpontja" /></label>
+
+          <PublicInfoFields
+            form={form}
+            set={set}
+            image={image}
+            onImage={setImage}
+            existingImageUrl={!isNew && original?.imageUpdatedAt ? `/api/admin/events/${id}/image?v=${encodeURIComponent(original.imageUpdatedAt)}` : null}
+          />
 
           {!isNew && isPublished && (original.endDate || original.date) >= todayIso() && form.scoresUrl.trim() && form.scoresUrl.trim() !== (original.scoresUrl || '') && (
             <label className="check"><input type="checkbox" checked={notifyScores} onChange={(e) => setNotifyScores(e.target.checked)} />🎼 Értesítés küldése a meghívottaknak a kották linkjéről</label>

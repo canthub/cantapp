@@ -168,7 +168,7 @@ p { margin: 0 0 12px; }
 .stats .yes .n { color: var(--yes); } .stats .maybe .n { color: var(--maybe); } .stats .no .n { color: var(--no); } .stats .none .n { color: var(--none); }
 
 label.field { display: block; margin-bottom: 14px; }
-label.field > span { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+label.field > span, div.field > span.field-label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
 input[type=text], input[type=email], input[type=date], input[type=time], input[type=number], input[type=url], input[type=tel], select, textarea {
   width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px;
   border: 1px solid var(--border); background: #fff; color: var(--text); min-height: 44px;
@@ -181,6 +181,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); out
 .guest-events { max-height: 55vh; overflow-y: auto; margin: 0 -4px 12px; padding: 0 4px; }
 .guest-event { align-items: flex-start; padding: 8px 0; margin: 0; border-bottom: 1px solid var(--border); }
 .guest-event input { flex: none; margin-top: 2px; }
+.public-fields { border-left: 3px solid var(--brand-soft); padding-left: 12px; margin-bottom: 12px; }
+.public-image { display: block; max-width: 100%; max-height: 260px; margin-top: 8px; border-radius: 10px; border: 1px solid var(--border); object-fit: contain; background: var(--surface); }
+.badge.public { background: #e3f0fb; color: #1d5a8c; }
 .hint { font-size: 13px; color: var(--muted); }
 
 .table-wrap { overflow-x: auto; margin: 0 -16px; padding: 0 16px; }
@@ -243,6 +246,7 @@ table.list select { min-height: 34px; padding: 4px 8px; font-size: 14px; width: 
   :root:not([data-theme="light"]) .badge.t-utazas { background: #183838; color: #8fd8d8; }
   :root:not([data-theme="light"]) .badge.tour, :root:not([data-theme="light"]) .pill.todo, :root:not([data-theme="light"]) .notice.warn { background: #3d3018; color: #f2c14e; }
   :root:not([data-theme="light"]) .notice.info { background: #1f2c44; color: #a9c5f5; }
+  :root:not([data-theme="light"]) .badge.public { background: #1c3347; color: #9cc8ee; }
   :root:not([data-theme="light"]) a { color: #f3b5bd; }
 }
 

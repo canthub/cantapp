@@ -45,6 +45,15 @@ export const config = {
   // Ha egy eseménynél nincs megadva határidő, ennyi nappal az esemény előtt lesz.
   defaultDeadlineDays: Number(process.env.DEFAULT_DEADLINE_DAYS || DEFAULT_DEADLINE_DAYS),
   schedulerIntervalMs: Number(process.env.SCHEDULER_INTERVAL_MS || 5 * 60 * 1000),
+  // Honlap (WordPress + The Events Calendar): ide kerülnek a nyilvánosnak jelölt események.
+  // A felhasználó egy „Szerző” szerepkörű WordPress-felhasználó, a jelszó az ahhoz tartozó alkalmazásjelszó.
+  website: {
+    url: (process.env.WEBSITE_URL || '').trim().replace(/\/+$/, ''),
+    user: (process.env.WEBSITE_USER || '').trim(),
+    appPassword: (process.env.WEBSITE_APP_PASSWORD || '').trim(),
+    // 'publish' (alap) vagy 'draft' – próbához, hogy a közönség ne lássa.
+    eventStatus: process.env.WEBSITE_EVENT_STATUS === 'draft' ? 'draft' : 'publish',
+  },
   // Címből koordináta (OpenStreetMap Nominatim). GEOCODING=off kikapcsolja.
   geocoding: {
     enabled: process.env.GEOCODING !== 'off' && process.env.NODE_ENV !== 'test',
@@ -55,4 +64,5 @@ export const config = {
 
 export const emailApiEnabled = () => ['brevo', 'resend'].includes(config.emailApi.provider) && Boolean(config.emailApi.apiKey);
 export const emailEnabled = () => emailApiEnabled() || Boolean(config.smtp.host);
+export const websiteEnabled = () => Boolean(config.website.url && config.website.user && config.website.appPassword);
 export const pushEnabled = () => Boolean(config.vapid.publicKey && config.vapid.privateKey);

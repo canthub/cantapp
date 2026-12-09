@@ -9,7 +9,7 @@ import {
   listEvents, getEvent, getEventRow, createEvent, updateEvent, deleteEvent, setEventStatus, eventStats,
   eligibleMembers, responsesByMember, listMembers, getMember, saveMember, setMemberActive,
   reportRecipients, setSetting, ValidationError, suggestDressRehearsal, normalizeEventInput, getInvitees, getEventGuests, assertPublishable, deadlinePassed,
-  guestEventOptions, setGuestEvents, upcomingGuestInviteCounts,
+  guestEventOptions, setGuestEvents, upcomingGuestInviteCounts, setEventImage, getEventImage, deleteEventImage, MAX_IMAGE_BYTES,
 } from '../models.js';
 import { config } from '../config.js';
 import { deadlineToUtcIso, localDateOf } from '../services/time.js';
@@ -22,6 +22,8 @@ import { importMembers, importEventsTable, importIcs, fetchIcs } from '../servic
 import { sendMail, emailLayout } from '../services/mailer.js';
 import { sendPushToMember } from '../services/push.js';
 import { memberDistances, kickGeocoding } from '../services/geo.js';
+import { syncWebsite, kickWebsiteSync, websiteStatus, checkWebsiteConnection } from '../services/website.js';
+import { websiteEnabled } from '../config.js';
 
 export const adminRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -34,11 +36,27 @@ const eventId = (req) => {
   return id;
 };
 
+// Minden sikeres módosítás után a háttérben elindul a honlap-szinkron (csak a változott nyilvános eseményeket küldi).
+adminRouter.use((req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => res.statusCode < 400 && kickWebsiteSync());
+  next();
+});
+
 // ---------------------------------------------------------------- Események
 
 adminRouter.get('/events', (_req, res) => {
-  const events = listEvents().map((e) => ({ ...e, stats: eventStats(e.id) }));
+  const problems = new Map(getDb().prepare(`SELECT id, wp_sync_error, wp_warning FROM events WHERE wp_sync_error != '' OR wp_warning != ''`).all()
+    .map((r) => [r.id, r.wp_sync_error ? 'error' : 'warning']));
+  const events = listEvents().map((e) => ({ ...e, stats: eventStats(e.id), websiteProblem: e.isPublic ? problems.get(e.id) || null : null }));
   res.json({ events });
+});
+
+// Honlap-szinkron kézi indítása egy eseményre (pl. hiba után „Újrapróbálás”).
+adminRouter.post('/events/:id/website-sync', async (req, res) => {
+  const id = eventId(req);
+  if (!websiteEnabled()) throw new ValidationError('A honlap-kapcsolat nincs beállítva.');
+  await syncWebsite({ eventId: id });
+  res.json({ website: websiteStatus(id) });
 });
 
 adminRouter.post('/events/suggest-dress-rehearsal', (req, res) => {
@@ -72,7 +90,7 @@ adminRouter.get('/events/:id', (req, res) => {
   const rows = report.rows.map((r) => ({ ...r, reminders: lastReminders.get(r.memberId) || null }));
   const concerts = getDb().prepare(`SELECT id, name, date FROM events WHERE dress_rehearsal_id = ?`).all(id);
   const invitees = report.event.inviteMode === 'selected' ? getInvitees(id) : null;
-  res.json({ event: { ...report.event, invitees, guests: getEventGuests(id) }, summary: report.summary, byVoice: report.byVoice, rows, concerts, recipients: reportRecipients() });
+  res.json({ event: { ...report.event, invitees, guests: getEventGuests(id), website: websiteStatus(id) }, summary: report.summary, byVoice: report.byVoice, rows, concerts, recipients: reportRecipients() });
 });
 
 adminRouter.put('/events/:id', async (req, res) => {
@@ -102,6 +120,38 @@ adminRouter.put('/events/:id', async (req, res) => {
 adminRouter.delete('/events/:id', (req, res) => {
   deleteEvent(eventId(req));
   res.json({ ok: true });
+});
+
+// Plakát / kép a honlapra (nyilvános eseményekhez).
+const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_IMAGE_BYTES } });
+
+adminRouter.get('/events/:id/image', (req, res) => {
+  const img = getEventImage(eventId(req));
+  if (!img) return res.status(404).json({ error: 'Ehhez az eseményhez nincs kép.' });
+  res.setHeader('Content-Type', img.mime);
+  res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(Buffer.from(img.data));
+});
+
+adminRouter.put('/events/:id/image', (req, res, next) => {
+  imageUpload.single('file')(req, res, (err) => {
+    if (err?.code === 'LIMIT_FILE_SIZE') return next(new ValidationError('A kép legfeljebb 5 MB lehet.'));
+    if (err) return next(err);
+    try {
+      const id = eventId(req);
+      setEventImage(id, req.file?.buffer, req.file?.originalname);
+      res.json({ event: getEvent(id) });
+    } catch (e) {
+      next(e);
+    }
+  });
+});
+
+adminRouter.delete('/events/:id/image', (req, res) => {
+  const id = eventId(req);
+  deleteEventImage(id);
+  res.json({ event: getEvent(id) });
 });
 
 adminRouter.post('/events/:id/publish', async (req, res) => {
@@ -358,6 +408,11 @@ adminRouter.post('/test/email', async (req, res) => {
     html: emailLayout({ heading: 'Teszt e-mail', bodyHtml: '<p>Ha ezt olvasod, az e-mail-küldés működik. 🎶</p>' }),
   });
   res.json(result);
+});
+
+// A honlap-kapcsolat ellenőrzése (Beállítások oldal).
+adminRouter.post('/test/website', async (_req, res) => {
+  res.json(await checkWebsiteConnection());
 });
 
 adminRouter.post('/test/push', async (req, res) => {

@@ -4,6 +4,7 @@ import { getEvent, eligibleMembers, responsesByMember } from '../models.js';
 import { notifyMembers, logReminder } from './notify.js';
 import { announceMessage, reminderMessage, missedEventMessage } from './messages.js';
 import { emailReport } from './report.js';
+import { kickWebsiteSync } from './website.js';
 import { kickGeocoding } from './geo.js';
 import { toLocal, nowLocal, calendarDaysBetween } from './time.js';
 
@@ -137,6 +138,8 @@ export function startScheduler() {
     runScheduler().catch((err) => console.error('Ütemező hiba:', err));
     // A még nem megtalált lakóhelyeket (pl. hálózati hiba után) újra próbáljuk.
     kickGeocoding();
+    // A honlapra még ki nem került (vagy hibás) nyilvános események újrapróbálása.
+    kickWebsiteSync();
   };
   setTimeout(tick, 5000);
   return setInterval(tick, config.schedulerIntervalMs);
