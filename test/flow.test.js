@@ -172,7 +172,7 @@ test('események importja a sablonból (piszkozatként, koncert a főpróbához 
 
 test('„Van főpróbája” oszlop: „nem” esetén nincs automatikus kapcsolás, utólag pótolható a főpróba', async () => {
   const head = 'Esemény neve;Dátum;Kezdés;Típus;Van főpróbája;Énekkar;Visszajelzési határidő\n';
-  const csv = `${head}Tavaszi koncert;2027-04-10;19:00;koncert;igen;mindkettő;2027-04-20\nMúzeumi koncert;2027-04-14;11:00;koncert;nem;Pro Musica;\n`;
+  const csv = `${head}Tavaszi koncert;2027-04-10;19:00;koncert;igen;mindkettő;2027-04-09\nMúzeumi koncert;2027-04-14;11:00;koncert;nem;Pro Musica;\n`;
   const r = await importEventsTable(Buffer.from(csv), 'f.csv');
   assert.deepEqual(r.errors, []);
   assert.equal(r.created, 3);

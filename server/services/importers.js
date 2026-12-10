@@ -4,10 +4,10 @@ import Papa from 'papaparse';
 import ical from 'node-ical';
 import { DateTime } from 'luxon';
 import {
-  createEvent, updateEvent, getEvent, findDuplicateEvent, normalizeEventInput, eligibleMembers, eventStats, saveMember, setMemberActive, listMembers,
+  createEvent, updateEvent, getEvent, findDuplicateEvent, normalizeEventInput, eligibleMembers, eventStats, saveMember, setMemberActive, listMembers, deadlineAfterStart,
 } from '../models.js';
 import { getDb, tx } from '../db.js';
-import { TZ, defaultDeadlineDate, formatIsoHu } from './time.js';
+import { TZ, defaultDeadlineDate, formatIsoHu, isDate } from './time.js';
 import { config } from '../config.js';
 import { notifyMembers } from './notify.js';
 import { changeMessage } from './messages.js';
@@ -200,8 +200,11 @@ export function rehearsalFor(concert, deadlineDaysBefore = config.defaultDeadlin
     address: concert.address,
     venue: concert.venue,
     isTour: concert.isTour,
-    deadlineDate: concert.deadlineDate <= date ? concert.deadlineDate : defaultDeadlineDate(date, deadlineDaysBefore),
+    deadlineDate: isDate(concert.deadlineDate) && !deadlineAfterStart({ date, startTime: concert.startTime, deadlineDate: concert.deadlineDate, deadlineTime: concert.deadlineTime })
+      ? concert.deadlineDate
+      : defaultDeadlineDate(date, deadlineDaysBefore),
     deadlineTime: concert.deadlineTime,
+    fitDeadline: true,
     choirs: concert.choirs,
   };
 }
@@ -244,6 +247,8 @@ export async function importEventsTable(buffer, filename, { defaultChoirs = [], 
           venue: pick(row, 'Épület', 'Épület neve', 'Helyszín'),
           isTour: parseBool(pick(row, 'Turné', 'Koncertturné')),
           deadlineDate: deadlineCell ? parseDate(deadlineCell) : (date ? defaultDeadlineDate(parseDate(date), deadlineDaysBefore) : ''),
+          // Csak a számolt (alapértelmezett) határidő igazodhat az esemény kezdetéhez; a táblázatban megadott hibás határidő hiba.
+          fitDeadline: !deadlineCell,
           notes: pick(row, 'Megjegyzés', 'Leírás'),
           scoresUrl: pick(row, 'Kották linkje', 'Kották', 'Kotta', 'Kotta link'),
           // Nyilvános (honlapra kerülő) adatok – üres „Nyilvános” cellánál nem nyilvános.
@@ -357,7 +362,8 @@ function syncFromCalendar(row, cal) {
   }
   getDb().prepare('UPDATE events SET external_data = ? WHERE id = ?').run(JSON.stringify(cal), row.id);
   if (Object.keys(changes).length === 0) return { changed: [] };
-  const input = { ...current, ...changes };
+  // A naptárban eltolt esemény határideje szükség esetén az esemény kezdetéhez igazodik.
+  const input = { ...current, ...changes, fitDeadline: true };
   // Ha az esemény napja eltolódott, a határidő is ugyanannyival tolódik.
   if (changes.date) {
     const shift = DateTime.fromISO(changes.date).diff(DateTime.fromISO(current.date), 'days').days;
@@ -464,6 +470,7 @@ export async function importIcs(text, { choirs, from, to, url = null, deadlineDa
           type: parseEventType(cal.name) || defaultType,
           isTour: /turn[eé]/i.test(cal.name),
           deadlineDate: defaultDeadlineDate(cal.date, deadlineDaysBefore),
+          fitDeadline: true,
           choirs,
         }, { source: 'ics', externalUid: uid, externalData: cal, externalSource: sourceKey });
         result.created++;

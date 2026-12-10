@@ -1,7 +1,7 @@
 import { getDb, tx, nowIso } from './db.js';
 import { CHOIRS, EVENT_TYPES, mapsUrl, accommodationAllowed } from '../shared/constants.js';
 import {
-  isDate, isTime, localToUtcIso, deadlineToUtcIso, localDateOf, localTimeOf, defaultDeadlineDate,
+  isDate, isTime, localToUtcIso, deadlineToUtcIso, localDateOf, localTimeOf, defaultDeadlineDate, formatDateHu,
 } from './services/time.js';
 import { config } from './config.js';
 
@@ -267,8 +267,25 @@ export function normalizeEventInput(input) {
   if (!e.deadlineDate) e.deadlineDate = defaultDeadlineDate(e.date, config.defaultDeadlineDays);
   if (!isDate(e.deadlineDate)) throw new ValidationError(`Érvénytelen visszajelzési határidő: „${e.deadlineDate}”.`);
   if (!isTime(e.deadlineTime)) throw new ValidationError('Érvénytelen határidő-időpont.');
+  if (deadlineAfterStart(e)) {
+    // Automatikusan számolt határidő (import, naptárszinkron) az esemény kezdetéhez igazodik; kézzel megadott: hiba.
+    if (input.fitDeadline) fitDeadline(e);
+    else throw new ValidationError(`A visszajelzési határidő nem lehet az esemény kezdete után (${formatDateHu(e.date, e.startTime)}). Adj meg korábbi határidőt.`);
+  }
   if (e.type !== 'koncert') e.dressRehearsalId = null;
   if (e.inviteMode === 'selected' && e.invitees?.length === 0) throw new ValidationError('Legalább egy meghívott tagot ki kell jelölni.');
+  return e;
+}
+
+// A visszajelzési határidő legkésőbb az esemény kezdete lehet (kezdési idő nélkül: az esemény napjának vége).
+export function deadlineAfterStart(e) {
+  return deadlineToUtcIso(e.deadlineDate, e.deadlineTime) > deadlineToUtcIso(e.date, e.startTime || '23:59');
+}
+
+export function fitDeadline(e) {
+  if (!deadlineAfterStart(e)) return e;
+  e.deadlineDate = e.date;
+  e.deadlineTime = e.startTime || '23:59';
   return e;
 }
 
