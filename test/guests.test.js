@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DateTime } from 'luxon';
 import ical from 'node-ical';
 import { openDb, getDb } from '../server/db.js';
-import { saveMember, getMember, createEvent, updateEvent, setEventStatus, eligibleMembers, isEligible, getEventGuests } from '../server/models.js';
+import { saveMember, getMember, getEvent, createEvent, updateEvent, setEventStatus, eligibleMembers, isEligible, getEventGuests } from '../server/models.js';
 import { sendAnnouncements } from '../server/services/scheduler.js';
 import { buildReport } from '../server/services/report.js';
 import { importMembers } from '../server/services/importers.js';
@@ -152,4 +152,39 @@ test('a Tagok oldalon is meg lehet hívni a kisegítőt eseményekre; csak ő ka
   const res = await send('PUT', `/admin/members/${anna}/events`, admin, { eventIds: [draft] });
   assert.equal(res.status, 400, 'kórustagot nem lehet így meghívni');
   assert.match((await res.json()).error, /kisegítő/);
+});
+
+test('új tag csak a jövőbeni eseményekről kap értesítést, a múltbeliekről nem', async () => {
+  // Múltbeli esemény, amelynek a határideje (régebbi adatként) az esemény utánra esik, így még „nyitott”.
+  const past = createEvent({ ...base, name: 'Tavalyi koncert', date: inDays(-3), deadlineDate: inDays(-4) });
+  getDb().prepare('UPDATE events SET deadline_at = ? WHERE id = ?').run(new Date(Date.now() + 5 * 86400000).toISOString(), past);
+  const future = createEvent({ ...base, name: 'Jövőbeni koncert', date: inDays(40) });
+  setEventStatus(past, 'published');
+  setEventStatus(future, 'published');
+  const uj = saveMember({ lastName: 'Új', firstName: 'Tag', email: 'uj@x.hu', voicePart: 'Alt', choirs: ['cantemus'] }).id;
+  const notified = () => getDb().prepare('SELECT event_id AS e FROM notifications WHERE member_id = ?').all(uj).map((r) => r.e);
+
+  const { runScheduler } = await import('../server/services/scheduler.js');
+  await runScheduler();
+  assert.ok(notified().includes(future), 'a jövőbeni eseményről kap értesítést');
+  assert.ok(!notified().includes(past), 'a múltbeli eseményről nem');
+  assert.equal(await sendAnnouncements(past), 0);
+
+  // A határidő lejártakor sem kap „lemaradtál” üzenetet a már lezajlott eseményről.
+  await runScheduler(new Date(Date.now() + 6 * 86400000));
+  assert.ok(!notified().includes(past));
+});
+
+test('a határidő nem lehet az esemény kezdete után; számolt határidő igazodik', () => {
+  const ev = { ...base, name: 'Határidő-próba', date: inDays(20) };
+  assert.throws(() => createEvent({ ...ev, deadlineDate: inDays(21) }), /nem lehet az esemény kezdete után/);
+  assert.throws(() => createEvent({ ...ev, deadlineDate: inDays(20), deadlineTime: '20:00' }), /nem lehet az esemény kezdete után/);
+  const ok = createEvent({ ...ev, deadlineDate: inDays(20), deadlineTime: '19:00' });
+  assert.throws(() => updateEvent(ok, { ...ev, date: inDays(10), deadlineDate: inDays(20), deadlineTime: '19:00' }), /nem lehet/);
+  // Kezdési idő nélkül az esemény napja egész nap jó.
+  createEvent({ ...ev, startTime: '', endTime: '', deadlineDate: inDays(20), deadlineTime: '23:59' });
+  // Import / naptár: a számolt határidő az esemény kezdetére igazodik.
+  const fitted = getEvent(createEvent({ ...ev, deadlineDate: inDays(20), deadlineTime: '23:59', fitDeadline: true }));
+  assert.equal(fitted.deadlineDate, inDays(20));
+  assert.equal(fitted.deadlineTime, '19:00');
 });

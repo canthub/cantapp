@@ -56,7 +56,7 @@ test('kották linkjének megadása közzétett eseménynél: a meghívottak ért
       body: JSON.stringify(body),
     }).then((r) => r.json());
     const future = new Date(Date.now() + 40 * 86400000).toISOString().slice(0, 10);
-    const id = createEvent({ ...base, name: 'Tavaszi próba', date: future, deadlineDate: future });
+    const id = createEvent({ ...base, name: 'Tavaszi próba', date: future, deadlineDate: future, deadlineTime: base.startTime || '00:00' });
     setEventStatus(id, 'published');
     const scoresOf = () => getDb().prepare(`SELECT member_id FROM notifications WHERE event_id = ? AND kind = 'scores'`).all(id).map((r) => r.member_id);
 

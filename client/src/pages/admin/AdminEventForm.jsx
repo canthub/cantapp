@@ -96,6 +96,9 @@ export default function AdminEventForm({ id }) {
   const toggleChoir = (c) => setForm((f) => ({ ...f, choirs: f.choirs.includes(c) ? f.choirs.filter((x) => x !== c) : [...f.choirs, c] }));
   const dressRehearsals = events.filter((e) => e.type === 'foproba' && e.status !== 'cancelled' && String(e.id) !== String(id));
   const isPublished = original?.status === 'published';
+  // A határidő legkésőbb az esemény kezdete lehet (kezdési idő nélkül: az esemény napjának vége).
+  const deadlineTooLate = Boolean(form.date && form.deadlineDate)
+    && `${form.deadlineDate}T${form.deadlineTime || '23:59'}` > `${form.date}T${form.startTime || '23:59'}`;
   const importantChanged = original && ['date', 'startTime', 'endTime', 'country', 'city', 'address', 'venue'].some((k) => original[k] !== form[k]);
   // A kiválasztott kórus(ok) aktív tagjai – közülük lehet meghívottakat kijelölni.
   const choirMembers = members.filter((m) => m.choirs.some((c) => form.choirs.includes(c)));
@@ -136,6 +139,10 @@ export default function AdminEventForm({ id }) {
   };
 
   const save = async (publish) => {
+    if (deadlineTooLate) {
+      setError('A visszajelzési határidő nem lehet az esemény kezdete után.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -249,10 +256,10 @@ export default function AdminEventForm({ id }) {
 
           <h3 style={{ marginTop: 8 }}>Visszajelzés</h3>
           <div className="grid2">
-            <label className="field"><span>Határidő (nap) *</span><input type="date" required value={form.deadlineDate} onChange={(e) => { setDeadlineTouched(true); set('deadlineDate')(e); }} /></label>
+            <label className="field"><span>Határidő (nap) *</span><input type="date" required max={form.date || undefined} value={form.deadlineDate} onChange={(e) => { setDeadlineTouched(true); set('deadlineDate')(e); }} /></label>
             <label className="field"><span>Határidő (óra)</span><input type="time" value={form.deadlineTime} onChange={set('deadlineTime')} /></label>
           </div>
-          {form.date && form.deadlineDate > form.date && <div className="notice warn">A határidő az esemény utánra esik – biztosan jó így?</div>}
+          {deadlineTooLate && <div className="notice err">A határidő nem lehet az esemény kezdete után. Adj meg korábbi határidőt.</div>}
           {form.deadlineDate && form.deadlineDate < todayIso() && !isPublished && <div className="notice warn">A határidő már elmúlt – ilyen eseményt nem lehet közzétenni. Adj meg későbbi dátumot.</div>}
 
           {form.type === 'koncert' && (
