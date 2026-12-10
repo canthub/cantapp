@@ -153,3 +153,23 @@ test('a Tagok oldalon is meg lehet hívni a kisegítőt eseményekre; csak ő ka
   assert.equal(res.status, 400, 'kórustagot nem lehet így meghívni');
   assert.match((await res.json()).error, /kisegítő/);
 });
+
+test('új tag csak a jövőbeni eseményekről kap értesítést, a múltbeliekről nem', async () => {
+  // Múltbeli esemény, amelynek a határideje tévesen az esemény utánra esik (még „nyitott”).
+  const past = createEvent({ ...base, name: 'Tavalyi koncert', date: inDays(-3), deadlineDate: inDays(5) });
+  const future = createEvent({ ...base, name: 'Jövőbeni koncert', date: inDays(40) });
+  setEventStatus(past, 'published');
+  setEventStatus(future, 'published');
+  const uj = saveMember({ lastName: 'Új', firstName: 'Tag', email: 'uj@x.hu', voicePart: 'Alt', choirs: ['cantemus'] }).id;
+  const notified = () => getDb().prepare('SELECT event_id AS e FROM notifications WHERE member_id = ?').all(uj).map((r) => r.e);
+
+  const { runScheduler } = await import('../server/services/scheduler.js');
+  await runScheduler();
+  assert.ok(notified().includes(future), 'a jövőbeni eseményről kap értesítést');
+  assert.ok(!notified().includes(past), 'a múltbeli eseményről nem');
+  assert.equal(await sendAnnouncements(past), 0);
+
+  // A határidő lejártakor sem kap „lemaradtál” üzenetet a már lezajlott eseményről.
+  await runScheduler(new Date(Date.now() + 6 * 86400000));
+  assert.ok(!notified().includes(past));
+});

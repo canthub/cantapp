@@ -35,11 +35,15 @@ function lastAutoReminders(eventId) {
   return new Map(rows.map((r) => [r.member_id, r.last]));
 }
 
+// Már elkezdődött (múltbeli) eseményről nem megy ki értesítés, akkor sem, ha a visszajelzési határideje
+// (tévesen) az esemény utánra esik – így pl. egy új tag csak a jövőbeni eseményekről kap értesítést.
+const hasStarted = (startsAt, now) => new Date(startsAt) <= new Date(now);
+
 // Az esemény megjelenésekor (és később csatlakozó tagoknak) kiküldi az értesítést.
 // Az `only` megadásával csak a felsorolt tagok közül értesít (pl. egy kisegítő meghívásakor).
 export async function sendAnnouncements(eventId, now = new Date(), { only = null } = {}) {
   const ev = getEvent(eventId, now);
-  if (!ev || ev.status !== 'published' || !ev.isOpen) return 0;
+  if (!ev || ev.status !== 'published' || !ev.isOpen || hasStarted(ev.startsAt, now)) return 0;
   const last = lastAutoReminders(eventId);
   const targets = eligibleMembers(eventId).filter((m) => !last.has(m.id) && (!only || only.includes(m.id))).map((m) => m.id);
   if (targets.length === 0) return 0;
@@ -49,7 +53,7 @@ export async function sendAnnouncements(eventId, now = new Date(), { only = null
 }
 
 async function sendDueReminders(now) {
-  const events = getDb().prepare(`SELECT id FROM events WHERE status = 'published' AND deadline_at > ?`).all(nowIso(now));
+  const events = getDb().prepare(`SELECT id FROM events WHERE status = 'published' AND deadline_at > ? AND starts_at > ?`).all(nowIso(now), nowIso(now));
   let count = 0;
   for (const { id } of events) {
     count += await sendAnnouncements(id, now);
@@ -80,7 +84,8 @@ async function closeExpiredEvents(now) {
   for (const row of rows) {
     getDb().prepare('UPDATE events SET closed_at = ? WHERE id = ?').run(nowIso(now), row.id);
     // Ha az eseményt már a határidő után tették közzé (pl. utólag rögzített múltbeli esemény), nem küldünk semmit.
-    if (!row.published_at || row.published_at >= row.deadline_at) {
+    // Akkor sem, ha az esemény a határidő lejártakor már elkezdődött (vagy lezajlott).
+    if (!row.published_at || row.published_at >= row.deadline_at || hasStarted(row.starts_at, now)) {
       getDb().prepare('UPDATE events SET report_sent_at = ? WHERE id = ?').run(nowIso(now), row.id);
       continue;
     }
